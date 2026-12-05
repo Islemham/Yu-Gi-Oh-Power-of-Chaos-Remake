@@ -185,11 +185,14 @@ func _redraw_enabled() -> bool:
 
 func _redraw_roll() -> void:
 	_redraw_offer = false
+	_pity_show = false
 	if not _redraw_enabled() or _cards.is_empty():
 		return
 	var counter := int(SaveData.data.get("reward_pity", {}).get(game, 0))
+	_pity_before = counter
 	var r := UiRandom.draw()
 	counter += (r & 7) + 3 if _match else r % 10 + 1
+	_pity_total = mini(counter, PITY_GOAL)
 	if counter >= 20:
 		if _cards.any(func(c): return c["new"]):
 			counter = 17
@@ -197,6 +200,8 @@ func _redraw_roll() -> void:
 			counter = 0
 			_redraw_offer = true
 	_redraw_counter = counter
+	_pity_after = counter
+	_pity_show = LauncherSettings.redraw_bar
 
 
 func _redraw_store_counter() -> void:
@@ -216,6 +221,9 @@ func _redraw_accept() -> void:
 func _redraw_again() -> void:
 	_redraw_offer = false
 	_redraw_counter = 0
+	_pity_before = 0
+	_pity_total = 0
+	_pity_after = 0
 	_redraw_rerolling = game == "kaiba"   # Kaiba vuelve a sortear solo al ver _t == 0
 	if game == "yugi":
 		_cards = _choose_cards(3 if _match else 1)
@@ -244,6 +252,144 @@ func _ask_redraw() -> void:
 			_redraw_accept())
 	_redraw_dialog = d
 	add_child(d)
+
+
+## MOD: medidor de la repeticion, sin numeros. Muestra la carga (0..20) del contador de premios:
+## sube con cada sorteo y, al llegar a 20 sin ninguna carta nueva, se ofrece repetir. Con una
+## carta nueva la carga se queda en 17 (el medidor llega al final y baja un poco). Misma regla
+## en Yugi, Kaiba y Joey. La ventana es la del cuadro de dialogo del duelo de cada juego, con
+## sus propias piezas, y la barra va dentro de ella.
+const PITY_GOAL := 20
+const PITY_PALETTES := {   # [relleno claro, relleno oscuro, brillo]
+	"yugi": [Color("f7d56b"), Color("c98f1f"), Color("fff2b8")],
+	"kaiba": [Color("8fd6ff"), Color("2f7fc4"), Color("e2f6ff")],
+	"joey": [Color("ffb070"), Color("d8561f"), Color("ffe3c8")],
+}
+var _pity_before := 0
+var _pity_total := 0
+var _pity_after := 0
+var _pity_show := false
+
+
+func _pity_pending() -> bool:
+	return _redraw_offer or _joey_retry
+
+
+## Carga que se dibuja ahora: sube con el avance de la pantalla; si la carga se pasa de 20 y el
+## sorteo trajo una carta nueva, baja a 17 al final. Con una oferta de repetir se queda llena.
+func _pity_display() -> float:
+	var fill := clampf(float(_t - 0x180) / 640.0, 0.0, 1.0)
+	fill = fill * fill * (3.0 - 2.0 * fill)
+	var shown := lerpf(float(_pity_before), float(_pity_total), fill)
+	if _pity_after < _pity_total and not _pity_pending():
+		shown = lerpf(shown, float(_pity_after), clampf(float(_t - 0x400) / 128.0, 0.0, 1.0))
+	return shown
+
+
+func _dialog_tex(name: String) -> Texture2D:
+	return Assets.texture("%s/duel/dialog/%s.png" % [game, name])
+
+
+## Dibuja la ventana del juego (mismas piezas y medidas que duel_dialog_window.gd, abierta del
+## todo) y devuelve el rectangulo interior de la barra; Rect2() si faltan piezas.
+func _draw_pity_window(alpha: float) -> Rect2:
+	var white := Color(1, 1, 1, alpha)
+	if game == "yugi":
+		var up := _dialog_tex("yoko_u")
+		var down := _dialog_tex("yoko_d")
+		var side := _dialog_tex("tate")
+		var back := _dialog_tex("back")
+		if up == null or down == null or side == null or back == null:
+			return Rect2()
+		var top := 50
+		var h := 39   # tres piezas de 13: sitio de sobra para la barra
+		var half := up.get_width() / 2
+		var interior := up.get_width() - 2 * (14 + side.get_width())
+		var y := top + 13
+		var left := h - 13
+		while left > 0:
+			var seg := mini(left, int(back.get_size().y))
+			draw_texture_rect_region(back, Rect2(400 - interior / 2, y, interior, seg), Rect2(0, 0, interior, seg), white)
+			y += seg
+			left -= seg
+		y = top + 13
+		while y < top + h:
+			var piece := mini(13, top + h - y)
+			for x in [400 - half + 14, 400 + half - 14 - side.get_width()]:
+				draw_texture_rect_region(side, Rect2(x, y, side.get_width(), piece), Rect2(0, 0, side.get_width(), piece), white)
+			y += 13
+		draw_texture_rect_region(up, Rect2(400 - half, top + 13 - up.get_height(), up.get_width(), up.get_height()), Rect2(Vector2.ZERO, up.get_size()), white)
+		draw_texture(down, Vector2(400 - half, top + h), white)
+		return Rect2(235, top + 20, 330, 12)
+	if game == "kaiba":
+		var up := _dialog_tex("win_top")
+		var mid := _dialog_tex("win_mid")
+		var down := _dialog_tex("win_bot_non")
+		if up == null or mid == null or down == null:
+			return Rect2()
+		var top := 62
+		var h := 48
+		var tall := mini(h + 8, mid.get_height())
+		draw_texture(up, Vector2(400 - up.get_width() / 2, top - up.get_height() + 8), white)
+		draw_texture_rect_region(mid, Rect2(400 - mid.get_width() / 2, top - 8, mid.get_width(), tall), Rect2(0, mid.get_height() - tall, mid.get_width(), tall), white)
+		draw_rect(Rect2(400 - 169, top, 338, h), Color(0, 0, 0, (1.0 - 6.0 / 15.0) * alpha))
+		draw_texture(down, Vector2(400 - down.get_width() / 2, top + h - 25), white)
+		return Rect2(235, top + 7, 330, 12)
+	var base := _dialog_tex("dial_base")
+	var bott := _dialog_tex("dial_bott")
+	if base == null or bott == null:
+		return Rect2()
+	var joey_top := 44
+	var joey_h := 50
+	var joey_tall := mini(joey_h + 36, base.get_height())
+	draw_texture_rect_region(base, Rect2(400 - base.get_width() / 2, joey_top - 36, base.get_width(), joey_tall), Rect2(0, 0, base.get_width(), joey_tall), white)
+	draw_texture(bott, Vector2(400 - bott.get_width() / 2, joey_top + joey_h - 22), white)
+	return Rect2(235, joey_top + 6, 330, 12)
+
+
+func _draw_pity_bar() -> void:
+	if not _pity_show or _cards.is_empty():
+		return
+	var alpha := clampf(float(_t - 0x100) / 128.0, 0.0, 1.0)
+	if alpha <= 0.0:
+		return
+	var pal: Array = PITY_PALETTES.get(game, PITY_PALETTES["yugi"])
+	var light: Color = pal[0]
+	var dark: Color = pal[1]
+	var shine: Color = pal[2]
+	var shown := _pity_display()
+	var charged := shown >= PITY_GOAL - 0.01 and _pity_pending()
+	var clock := Time.get_ticks_msec() / 1000.0
+	var pulse := 0.5 + 0.5 * sin(clock * 6.5)
+	var bar := _draw_pity_window(alpha)
+	if bar.size == Vector2.ZERO:   # sin las piezas del juego: panel simple en la parte baja
+		bar = Rect2(235, 568, 330, 12)
+		draw_rect(bar.grow(6), Color(0, 0, 0, 0.6 * alpha))
+		draw_rect(bar.grow(6), dark, false, 1.0)
+	# Calor al acercarse a la meta (ultimos 6) y resplandor al estar cargada.
+	var warm := clampf((shown - (PITY_GOAL - 6)) / 6.0, 0.0, 1.0)
+	if warm > 0.0:
+		draw_rect(bar.grow(2), Color(light.r, light.g, light.b, (0.05 + 0.1 * pulse) * warm * alpha))
+	var step := bar.size.x / PITY_GOAL
+	for i in PITY_GOAL:
+		var seg := Rect2(bar.position.x + i * step, bar.position.y, step - 2.0, bar.size.y)
+		draw_rect(seg, Color(0.35, 0.05, 0.05, 0.6 * alpha) if i == PITY_GOAL - 1 else Color(0, 0, 0, 0.55 * alpha))
+		draw_rect(seg, Color(light.r, light.g, light.b, 0.22 * alpha), false, 1.0)
+		var amount := clampf(shown - i, 0.0, 1.0)
+		if amount > 0.0:
+			var fill := light.lerp(dark, float(i) / PITY_GOAL)
+			fill.a = alpha
+			var part := Rect2(seg.position, Vector2(seg.size.x * amount, seg.size.y))
+			draw_rect(part, fill)
+			draw_rect(Rect2(part.position, Vector2(part.size.x, 3)), Color(shine.r, shine.g, shine.b, 0.45 * alpha))
+	if charged:
+		draw_rect(bar.grow(3), Color(shine.r, shine.g, shine.b, (0.2 + 0.4 * pulse) * alpha), false, 2.0)
+		draw_rect(bar, Color(light.r, light.g, light.b, 0.12 * pulse * alpha))
+		for k in 3:
+			var spark := Vector2(bar.position.x + fposmod(clock * 90.0 + k * 113.0, bar.size.x), bar.position.y + bar.size.y * (0.5 + 0.35 * sin(clock * 4.0 + k * 2.1)))
+			var glint := 3.0 + 2.0 * sin(clock * 9.0 + k)
+			draw_rect(Rect2(spark.x - glint, spark.y - 0.5, glint * 2.0, 1.0), Color(1, 1, 1, 0.9 * alpha))
+			draw_rect(Rect2(spark.x - 0.5, spark.y - glint, 1.0, glint * 2.0), Color(1, 1, 1, 0.9 * alpha))
 
 
 func _save_cards() -> void:
@@ -507,17 +653,23 @@ func _joey_sample_input() -> void:
 func _joey_choose_reward() -> void:
 	_cards = _choose_cards(3 if _match else 1)
 	_joey_counter = SaveData.native_option_byte(0x10ed)
+	_pity_before = _joey_counter
 	if _joey_retry:
 		_joey_counter = 0
+		_pity_before = 0
+		_pity_total = 0
 		_joey_retry = false
 	else:
 		var r := UiRandom.draw()
 		_joey_counter += (r & 7) + 3 if _match else r % 10 + 1
+		_pity_total = mini(_joey_counter, PITY_GOAL)
 		if _joey_counter >= 20:
 			if _cards.any(func(c): return c["new"]): _joey_counter = 17
 			else:
 				_joey_counter = 0
 				_joey_retry = true
+	_pity_after = _joey_counter
+	_pity_show = LauncherSettings.redraw_bar
 	for label in _names: label.free()
 	_names.clear()
 	_sparks.clear()
@@ -669,6 +821,7 @@ func _draw() -> void:
 				_draw_card(k)
 			for s in _sparks:
 				_draw_spark(s)
+			_draw_pity_bar()
 			if game == "joey" and _joey_retry and _t > (_cards.size() + 4) * 256:
 				_draw_joey_retry()
 	if _fade > 0:
