@@ -265,6 +265,10 @@ const PITY_PALETTES := {   # [relleno claro, relleno oscuro, brillo]
 	"kaiba": [Color("8fd6ff"), Color("2f7fc4"), Color("e2f6ff")],
 	"joey": [Color("ffb070"), Color("d8561f"), Color("ffe3c8")],
 }
+## La ventana de Kaiba y la de Joey son grandes: se reducen para que quepan sobre el cartel del
+## premio sin taparlo (el cartel empieza hacia y=137 en Yugi/Kaiba y y=93 en Joey).
+const PITY_ZOOM := {"yugi": 1.0, "kaiba": 0.6, "joey": 0.65}
+const PITY_SHIFT := {"yugi": 0.0, "kaiba": -6.0, "joey": 1.0}
 var _pity_before := 0
 var _pity_total := 0
 var _pity_after := 0
@@ -320,7 +324,7 @@ func _draw_pity_window(alpha: float) -> Rect2:
 			y += 13
 		draw_texture_rect_region(up, Rect2(400 - half, top + 13 - up.get_height(), up.get_width(), up.get_height()), Rect2(Vector2.ZERO, up.get_size()), white)
 		draw_texture(down, Vector2(400 - half, top + h), white)
-		return Rect2(235, top + 20, 330, 12)
+		return Rect2(235, top + 22, 330, 12)
 	if game == "kaiba":
 		var up := _dialog_tex("win_top")
 		var mid := _dialog_tex("win_mid")
@@ -334,7 +338,7 @@ func _draw_pity_window(alpha: float) -> Rect2:
 		draw_texture_rect_region(mid, Rect2(400 - mid.get_width() / 2, top - 8, mid.get_width(), tall), Rect2(0, mid.get_height() - tall, mid.get_width(), tall), white)
 		draw_rect(Rect2(400 - 169, top, 338, h), Color(0, 0, 0, (1.0 - 6.0 / 15.0) * alpha))
 		draw_texture(down, Vector2(400 - down.get_width() / 2, top + h - 25), white)
-		return Rect2(235, top + 7, 330, 12)
+		return Rect2(240, top + 30, 320, 16)   # centrada en la banda oscura entre las dos piezas
 	var base := _dialog_tex("dial_base")
 	var bott := _dialog_tex("dial_bott")
 	if base == null or bott == null:
@@ -344,7 +348,7 @@ func _draw_pity_window(alpha: float) -> Rect2:
 	var joey_tall := mini(joey_h + 36, base.get_height())
 	draw_texture_rect_region(base, Rect2(400 - base.get_width() / 2, joey_top - 36, base.get_width(), joey_tall), Rect2(0, 0, base.get_width(), joey_tall), white)
 	draw_texture(bott, Vector2(400 - bott.get_width() / 2, joey_top + joey_h - 22), white)
-	return Rect2(235, joey_top + 6, 330, 12)
+	return Rect2(235, joey_top + 18, 330, 14)   # centrada en el hueco del panel
 
 
 func _draw_pity_bar() -> void:
@@ -361,8 +365,11 @@ func _draw_pity_bar() -> void:
 	var charged := shown >= PITY_GOAL - 0.01 and _pity_pending()
 	var clock := Time.get_ticks_msec() / 1000.0
 	var pulse := 0.5 + 0.5 * sin(clock * 6.5)
+	var zoom: float = PITY_ZOOM.get(game, 1.0)
+	draw_set_transform(Vector2(400.0 * (1.0 - zoom), float(PITY_SHIFT.get(game, 0.0))), 0.0, Vector2(zoom, zoom))
 	var bar := _draw_pity_window(alpha)
 	if bar.size == Vector2.ZERO:   # sin las piezas del juego: panel simple en la parte baja
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		bar = Rect2(235, 568, 330, 12)
 		draw_rect(bar.grow(6), Color(0, 0, 0, 0.6 * alpha))
 		draw_rect(bar.grow(6), dark, false, 1.0)
@@ -390,6 +397,7 @@ func _draw_pity_bar() -> void:
 			var glint := 3.0 + 2.0 * sin(clock * 9.0 + k)
 			draw_rect(Rect2(spark.x - glint, spark.y - 0.5, glint * 2.0, 1.0), Color(1, 1, 1, 0.9 * alpha))
 			draw_rect(Rect2(spark.x - 0.5, spark.y - glint, 1.0, glint * 2.0), Color(1, 1, 1, 0.9 * alpha))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _save_cards() -> void:
