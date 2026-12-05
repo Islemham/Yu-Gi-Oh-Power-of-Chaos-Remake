@@ -7,6 +7,10 @@ var frame_rate := 0
 var simulation_speed := 1.0
 var fast_play := false
 var improved_card_texts := false
+## Premios: no ofrecer copias que superen el limite por mazo de la carta (1/2/3). false = original.
+var reward_deck_limit := true
+## Premios de Yugi y Kaiba: ofrecer repetir el sorteo (como Joey) cuando no sale ninguna carta nueva.
+var reward_redraw := true
 var fullscreen_mode := Window.MODE_WINDOWED
 var windowed_mode := Window.MODE_MAXIMIZED
 var _refresh_clock := 0.0
@@ -26,6 +30,8 @@ func reload_preferences() -> void:
 	if simulation_speed not in [1.0, 2.0]: simulation_speed = 1.0
 	fast_play = bool(config.get_value("launcher", "fast_play", false))
 	improved_card_texts = bool(config.get_value("launcher", "improved_card_texts", false))
+	reward_deck_limit = bool(config.get_value("launcher", "reward_deck_limit", true))
+	reward_redraw = bool(config.get_value("launcher", "reward_redraw", true))
 	fullscreen_mode = int(config.get_value("launcher", "fullscreen_mode", Window.MODE_WINDOWED)) as Window.Mode
 	if fullscreen_mode not in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]:
 		fullscreen_mode = Window.MODE_WINDOWED
@@ -39,6 +45,8 @@ func save_preferences() -> void:
 	config.set_value("launcher", "simulation_speed", simulation_speed)
 	config.set_value("launcher", "fast_play", fast_play)
 	config.set_value("launcher", "improved_card_texts", improved_card_texts)
+	config.set_value("launcher", "reward_deck_limit", reward_deck_limit)
+	config.set_value("launcher", "reward_redraw", reward_redraw)
 	var error := config.save(Paths.settings_path())
 	if error != OK: push_error("No se pudieron guardar los ajustes: " + error_string(error))
 	apply_timing()
