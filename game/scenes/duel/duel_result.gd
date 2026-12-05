@@ -202,6 +202,7 @@ func _redraw_roll() -> void:
 	_redraw_counter = counter
 	_pity_after = counter
 	_pity_show = LauncherSettings.redraw_bar
+	_pity_reset_fx()
 
 
 func _redraw_store_counter() -> void:
@@ -224,6 +225,7 @@ func _redraw_again() -> void:
 	_pity_before = 0
 	_pity_total = 0
 	_pity_after = 0
+	_pity_reset_fx()
 	_redraw_rerolling = game == "kaiba"   # Kaiba vuelve a sortear solo al ver _t == 0
 	if game == "yugi":
 		_cards = _choose_cards(3 if _match else 1)
@@ -273,6 +275,15 @@ var _pity_before := 0
 var _pity_total := 0
 var _pity_after := 0
 var _pity_show := false
+var _pity_prev := 0.0
+var _pity_time := 0.0
+var _pity_flash: Array[float] = []   # destello de cada segmento recien llenado
+var _pity_ghost: Array[float] = []   # parpadeo de los segmentos que se pierden
+var _pity_burst := -1.0              # edad de la onda de luz (-1 = ninguna)
+var _pity_was_charged := false
+var _pity_dialog_seen := false
+var _pity_motes: Array[Dictionary] = []
+var _pity_tick_cool := 0.0
 
 
 func _pity_pending() -> bool:
@@ -351,12 +362,77 @@ func _draw_pity_window(alpha: float) -> Rect2:
 	return Rect2(235, joey_top + 18, 330, 14)   # centrada en el hueco del panel
 
 
+func _pity_reset_fx() -> void:
+	_pity_prev = float(_pity_before)
+	_pity_flash.resize(PITY_GOAL)
+	_pity_flash.fill(0.0)
+	_pity_ghost.resize(PITY_GOAL)
+	_pity_ghost.fill(0.0)
+	_pity_burst = -1.0
+	_pity_was_charged = false
+	_pity_dialog_seen = false
+	_pity_motes.clear()
+	_pity_time = Time.get_ticks_msec() / 1000.0
+
+
+## Efectos que dependen del cambio de carga: destello y tic de cada segmento que se llena,
+## parpadeo de los que se pierden, y onda de luz con sonido al quedar cargado o al abrirse
+## la pregunta de repetir.
+func _pity_track(shown: float, charged: bool, dt: float) -> void:
+	_pity_tick_cool = maxf(0.0, _pity_tick_cool - dt)
+	if shown > _pity_prev + 0.0001:
+		var gained := false
+		for i in range(floori(_pity_prev), mini(floori(shown + 0.0001), PITY_GOAL)):
+			_pity_flash[i] = 0.35
+			gained = true
+		if gained and _pity_tick_cool <= 0.0:
+			Audio.play_sfx("%s/voice/internal/cursor.wav" % game)
+			_pity_tick_cool = 0.09
+	elif shown < _pity_prev - 0.0001:
+		for i in range(maxi(floori(shown), 0), mini(ceili(_pity_prev), PITY_GOAL)):
+			_pity_ghost[i] = 0.5
+	_pity_prev = shown
+	for i in PITY_GOAL:
+		_pity_flash[i] = maxf(0.0, _pity_flash[i] - dt)
+		_pity_ghost[i] = maxf(0.0, _pity_ghost[i] - dt)
+	if charged and not _pity_was_charged:
+		_pity_burst = 0.0
+		Audio.play_sfx("%s/voice/internal/chain.wav" % game)
+	_pity_was_charged = charged
+	var asking := _redraw_dialog != null or (game == "joey" and _joey_retry and _t >= (_cards.size() + 4) * 256)
+	if asking and not _pity_dialog_seen:
+		_pity_burst = 0.0
+	_pity_dialog_seen = asking
+	if _pity_burst >= 0.0:
+		_pity_burst += dt
+		if _pity_burst > 0.7:
+			_pity_burst = -1.0
+
+
+## Icono de "repetir": dos flechas en circulo. Gira segun se carga y da vueltas al estar lista.
+func _draw_pity_icon(center: Vector2, r: float, color: Color, glow: float, spin: float, alpha: float) -> void:
+	draw_circle(center, r + 1.5, Color(0, 0, 0, 0.6 * alpha))
+	draw_arc(center, r + 1.5, 0.0, TAU, 28, Color(color.r, color.g, color.b, (0.35 + 0.45 * glow) * alpha), 1.0, true)
+	var rr := r * 0.62
+	var width := maxf(1.6, r * 0.28)
+	var col := Color(color.r, color.g, color.b, alpha)
+	for half in 2:
+		var a0 := spin + half * PI
+		var a1 := a0 + 2.2
+		draw_arc(center, rr, a0, a1, 12, col, width, true)
+		var dir := Vector2.from_angle(a1)
+		var tip := center + dir * rr + Vector2(-dir.y, dir.x) * r * 0.5
+		draw_colored_polygon(PackedVector2Array([tip, center + dir * (rr + r * 0.33), center + dir * (rr - r * 0.33)]), col)
+
+
 func _draw_pity_bar() -> void:
 	if not _pity_show or _cards.is_empty():
 		return
 	var alpha := clampf(float(_t - 0x100) / 128.0, 0.0, 1.0)
 	if alpha <= 0.0:
 		return
+	if _pity_flash.size() != PITY_GOAL:
+		_pity_reset_fx()
 	var pal: Array = PITY_PALETTES.get(game, PITY_PALETTES["yugi"])
 	var light: Color = pal[0]
 	var dark: Color = pal[1]
@@ -364,7 +440,10 @@ func _draw_pity_bar() -> void:
 	var shown := _pity_display()
 	var charged := shown >= PITY_GOAL - 0.01 and _pity_pending()
 	var clock := Time.get_ticks_msec() / 1000.0
+	var dt := clampf(clock - _pity_time, 0.0, 0.1)
+	_pity_time = clock
 	var pulse := 0.5 + 0.5 * sin(clock * 6.5)
+	_pity_track(shown, charged, dt)
 	var zoom: float = PITY_ZOOM.get(game, 1.0)
 	draw_set_transform(Vector2(400.0 * (1.0 - zoom), float(PITY_SHIFT.get(game, 0.0))), 0.0, Vector2(zoom, zoom))
 	var bar := _draw_pity_window(alpha)
@@ -373,15 +452,28 @@ func _draw_pity_bar() -> void:
 		bar = Rect2(235, 568, 330, 12)
 		draw_rect(bar.grow(6), Color(0, 0, 0, 0.6 * alpha))
 		draw_rect(bar.grow(6), dark, false, 1.0)
-	# Calor al acercarse a la meta (ultimos 6) y resplandor al estar cargada.
+	# Icono a la izquierda; la barra se queda con el resto.
+	var icon_r := bar.size.y * 0.62
 	var warm := clampf((shown - (PITY_GOAL - 6)) / 6.0, 0.0, 1.0)
+	var glow := 1.0 if charged else warm * (0.4 + 0.3 * pulse)
+	var spin := -0.6 + shown / PITY_GOAL * PI + (clock * 5.0 if charged else 0.0)
+	_draw_pity_icon(Vector2(bar.position.x + icon_r + 1.5, bar.position.y + bar.size.y * 0.5), icon_r, light.lerp(shine, glow), glow, spin, alpha)
+	var gap := icon_r * 2.0 + 9.0
+	bar.position.x += gap
+	bar.size.x -= gap
+	# Calor al acercarse a la meta (ultimos 6) y resplandor al estar cargada.
 	if warm > 0.0:
 		draw_rect(bar.grow(2), Color(light.r, light.g, light.b, (0.05 + 0.1 * pulse) * warm * alpha))
 	var step := bar.size.x / PITY_GOAL
+	# Destello que recorre la parte llena.
+	var sweep := fposmod(clock * 0.5, 2.2) / 2.2 * (shown * step + 80.0) - 40.0 + bar.position.x
 	for i in PITY_GOAL:
 		var seg := Rect2(bar.position.x + i * step, bar.position.y, step - 2.0, bar.size.y)
 		draw_rect(seg, Color(0.35, 0.05, 0.05, 0.6 * alpha) if i == PITY_GOAL - 1 else Color(0, 0, 0, 0.55 * alpha))
 		draw_rect(seg, Color(light.r, light.g, light.b, 0.22 * alpha), false, 1.0)
+		var ghost := _pity_ghost[i]
+		if ghost > 0.0 and fposmod(clock * 18.0, 1.0) < 0.5:
+			draw_rect(seg, Color(light.r, light.g, light.b, 0.55 * ghost / 0.5 * alpha))
 		var amount := clampf(shown - i, 0.0, 1.0)
 		if amount > 0.0:
 			var fill := light.lerp(dark, float(i) / PITY_GOAL)
@@ -389,14 +481,49 @@ func _draw_pity_bar() -> void:
 			var part := Rect2(seg.position, Vector2(seg.size.x * amount, seg.size.y))
 			draw_rect(part, fill)
 			draw_rect(Rect2(part.position, Vector2(part.size.x, 3)), Color(shine.r, shine.g, shine.b, 0.45 * alpha))
+			var near := clampf(1.0 - absf(part.position.x + part.size.x * 0.5 - sweep) / 26.0, 0.0, 1.0)
+			if near > 0.0:
+				draw_rect(part, Color(1, 1, 1, 0.5 * near * alpha))
+		var pop := _pity_flash[i] / 0.35
+		if pop > 0.0:
+			draw_rect(seg.grow(1.5 * pop), Color(shine.r, shine.g, shine.b, 0.5 * pop * alpha))
+			draw_rect(seg, Color(1, 1, 1, 0.6 * pop * alpha))
 	if charged:
 		draw_rect(bar.grow(3), Color(shine.r, shine.g, shine.b, (0.2 + 0.4 * pulse) * alpha), false, 2.0)
 		draw_rect(bar, Color(light.r, light.g, light.b, 0.12 * pulse * alpha))
+		if randf() < dt * 55.0 and _pity_motes.size() < 70:
+			var life := randf_range(0.6, 1.1)
+			_pity_motes.append({"x": bar.position.x + randf() * bar.size.x, "y": bar.position.y + bar.size.y * randf(),
+					"vx": randf_range(-10.0, 10.0), "vy": randf_range(-26.0, -60.0), "life": life, "max": life, "size": randf_range(1.0, 2.2)})
+	# Chispas que suben (polvo dorado, destellos azules o brasas segun el juego).
+	var alive: Array[Dictionary] = []
+	for m in _pity_motes:
+		m["life"] = float(m["life"]) - dt
+		if float(m["life"]) <= 0.0:
+			continue
+		m["x"] = float(m["x"]) + float(m["vx"]) * dt
+		m["y"] = float(m["y"]) + float(m["vy"]) * dt
+		var k := float(m["life"]) / float(m["max"])
+		var mote := light.lerp(shine, k)
+		var size := float(m["size"])
+		if game == "kaiba":
+			draw_rect(Rect2(float(m["x"]) - 0.5, float(m["y"]), 1.0, size * 4.0), Color(mote.r, mote.g, mote.b, k * alpha))
+		else:
+			draw_rect(Rect2(float(m["x"]) - size * 0.5, float(m["y"]) - size * 0.5, size, size), Color(mote.r, mote.g, mote.b, k * alpha))
+		alive.append(m)
+	_pity_motes = alive
+	if charged:
 		for k in 3:
 			var spark := Vector2(bar.position.x + fposmod(clock * 90.0 + k * 113.0, bar.size.x), bar.position.y + bar.size.y * (0.5 + 0.35 * sin(clock * 4.0 + k * 2.1)))
 			var glint := 3.0 + 2.0 * sin(clock * 9.0 + k)
 			draw_rect(Rect2(spark.x - glint, spark.y - 0.5, glint * 2.0, 1.0), Color(1, 1, 1, 0.9 * alpha))
 			draw_rect(Rect2(spark.x - 0.5, spark.y - glint, 1.0, glint * 2.0), Color(1, 1, 1, 0.9 * alpha))
+	# Onda de luz al cargarse y al abrirse la pregunta.
+	if _pity_burst >= 0.0:
+		var t := _pity_burst / 0.7
+		draw_rect(bar.grow_individual(4.0 + 70.0 * t, 2.0 + 12.0 * t, 4.0 + 70.0 * t, 2.0 + 12.0 * t), Color(shine.r, shine.g, shine.b, (1.0 - t) * 0.8 * alpha), false, 2.0)
+		draw_rect(bar.grow_individual(2.0 + 38.0 * t, 1.0 + 6.0 * t, 2.0 + 38.0 * t, 1.0 + 6.0 * t), Color(light.r, light.g, light.b, (1.0 - t) * 0.5 * alpha), false, 1.5)
+		draw_rect(bar, Color(1, 1, 1, (1.0 - t) * 0.4 * alpha))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -678,6 +805,7 @@ func _joey_choose_reward() -> void:
 				_joey_retry = true
 	_pity_after = _joey_counter
 	_pity_show = LauncherSettings.redraw_bar
+	_pity_reset_fx()
 	for label in _names: label.free()
 	_names.clear()
 	_sparks.clear()
