@@ -172,18 +172,11 @@ func _reward_maxed(id: int) -> bool:
 ## Cada premio suma al contador de la partida (guardado por juego en "reward_pity"); al llegar
 ## a 20 sin ninguna carta nueva el contador vuelve a 0 y se ofrece sacar otra vez. El cuadro
 ## reutiliza la ventana y los botones de la pregunta de repeticion de cada juego.
-const REDRAW_TEXT := {
-	"s": "No ha salido ninguna carta nueva.\n\u00bfQuieres volver a sacar?",
-	"e": "No new cards this time.\nDraw again?",
-	"g": "Keine neue Karte erhalten.\nNoch einmal ziehen?",
-	"f": "Aucune nouvelle carte.\nTirer \u00e0 nouveau ?",
-	"i": "Nessuna carta nuova.\nPescare di nuovo?",
-	"j": "\u65b0\u3057\u3044\u30ab\u30fc\u30c9\u306f\u3042\u308a\u307e\u305b\u3093\u3002\n\u3082\u3046\u4e00\u5ea6\u5f15\u304d\u307e\u3059\u304b\uff1f",
-}
+const RedrawDialog = preload("res://scenes/duel/reward_redraw_dialog.gd")
 var _redraw_offer := false
 var _redraw_counter := 0
 var _redraw_rerolling := false
-var _redraw_dialog: PocDialog
+var _redraw_dialog: Node2D
 
 
 func _redraw_enabled() -> bool:
@@ -233,84 +226,23 @@ func _redraw_again() -> void:
 	_t = 0
 
 
-## Ventana de "guardar repeticion" del propio juego con el texto original borrado: se rellena
-## la zona del texto con su color dominante. Devuelve {} si la imagen no se puede leer.
-func _redraw_window(bg: Texture2D, buttons_top: int) -> Dictionary:
-	var img: Image = bg.get_image()
-	if img == null or img.is_empty():
-		return {}
-	if img.is_compressed():
-		img.decompress()
-	img.convert(Image.FORMAT_RGBA8)
-	var area := Rect2i(12, img.get_height() * 15 / 100, img.get_width() - 24, 0)
-	area.size.y = maxi(8, buttons_top - 6 - area.position.y)
-	area = area.intersection(Rect2i(Vector2i.ZERO, img.get_size()))
-	if area.size.x < 8 or area.size.y < 8:
-		return {}
-	var counts := {}
-	var best := img.get_pixelv(area.position)
-	var best_n := 0
-	for y in range(area.position.y, area.end.y, 2):
-		for x in range(area.position.x, area.end.x, 2):
-			var c := img.get_pixel(x, y)
-			var key: int = (c.r8 >> 3) << 10 | (c.g8 >> 3) << 5 | (c.b8 >> 3)
-			var n: int = int(counts.get(key, 0)) + 1
-			counts[key] = n
-			if n > best_n:
-				best_n = n
-				best = c
-	img.fill_rect(area, best)
-	return {"texture": ImageTexture.create_from_image(img), "area": area,
-			"color": Color(0.05, 0.05, 0.05) if best.get_luminance() > 0.5 else Color(0.95, 0.95, 0.95)}
-
-
+## Cuadro Si/No con el aspecto del cuadro de dialogo del duelo (reward_redraw_dialog.gd). Si el
+## juego no trae sus piezas, no se ofrece la repeticion y se concede el premio.
 func _ask_redraw() -> void:
-	var dir := "%s/deck_c/" % game
-	var bg := Assets.texture(dir + Assets.layout(dir + "replay_quest.txt").resource(0))
-	var pairs := [["yes", "dlg_replayq_yes"], ["no", "dlg_replayq_no"]]
-	var top := 100000
-	for pair in pairs:
-		top = mini(top, int(Assets.layout(dir + pair[1] + ".txt").position(0).y))
-	var window := _redraw_window(bg, top) if bg != null else {}
-	if window.is_empty():
-		_redraw_offer = false   # sin ventana tematica no se ofrece: se concede el premio
+	var d := RedrawDialog.new()
+	d.setup(game, _lang)
+	if not d.available():
+		d.free()
+		_redraw_offer = false
 		_redraw_counter = 0
 		return
-	var tex: Texture2D = window["texture"]
-	var center := Vector2(400, 428)
-	var half := tex.get_size() / 2.0
-	var d := PocDialog.new(tex, center - (half.floor() if game == "kaiba" else half.ceil()))
-	for pair in pairs:
-		var l := Assets.layout(dir + pair[1] + ".txt")
-		d.add_button(pair[0], Vector2(l.position(0)), Assets.texture(dir + l.resource(0)), Assets.texture(dir + l.resource(1)))
-	d.cancel_id = "no"
-	if game == "kaiba":
-		d.enable_native_editor()
-		d.closing.connect(func(_id: String) -> void: Audio.play_sfx("%s/voice/internal/decide.wav" % game))
-	var font := SystemFont.new()
-	font.font_names = PackedStringArray(["Arial", "Liberation Sans", "Meiryo", "Yu Gothic UI", "Noto Sans CJK JP", "sans-serif"])
-	var label := Label.new()
-	label.text = REDRAW_TEXT.get(_lang, REDRAW_TEXT["e"])
-	label.position = Vector2(window["area"].position)
-	label.size = Vector2(window["area"].size)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_override("font", font)
-	label.add_theme_font_size_override("font_size", 13)
-	label.add_theme_color_override("font_color", window["color"])
-	label.visible = not d.native_editor   # en Kaiba aparece al terminar la animacion de apertura
-	d.add_child(label)
-	_redraw_dialog = d
-	d.closed.connect(func(id: String) -> void:
+	d.answered.connect(func(yes: bool) -> void:
 		_redraw_dialog = null
-		if is_instance_valid(d):
-			d.queue_free()
-		if id == "yes":
+		if yes:
 			_redraw_again()
 		else:
 			_redraw_accept())
+	_redraw_dialog = d
 	add_child(d)
 
 
@@ -515,8 +447,7 @@ func _step() -> void:
 						_state = 6 if _offers_cards() else 7
 		6:
 			if _redraw_dialog != null:
-				if _redraw_dialog.native_editor:
-					_redraw_dialog.native_tick()
+				pass   # el cuadro de repeticion lleva su propio reloj
 			elif _banner < 0x100:
 				# 0x463210: +0x10 por paso; el cartel se dibuja a escala 0x100 - contador.
 				_banner += 0x10
