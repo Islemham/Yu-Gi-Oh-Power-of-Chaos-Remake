@@ -9,7 +9,9 @@ extends Node2D
 signal answered(yes: bool)
 
 const RewardInput = preload("res://core/duel_input.gd")
-const CENTER := Vector2i(0x20d, 300)
+## La pantalla de premio esta centrada en x=400 (el cuadro de dialogo del duelo se centra en el
+## tablero, x=0x20d, por el panel izquierdo).
+const CENTER := Vector2i(400, 300)
 const WIDTH := 410
 const BTN := Vector2i(111, 33)
 const GOLD := Color("f7d56b")
