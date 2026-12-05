@@ -269,8 +269,10 @@ const PITY_PALETTES := {   # [relleno claro, relleno oscuro, brillo]
 }
 ## La ventana de Kaiba y la de Joey son grandes: se reducen para que quepan sobre el cartel del
 ## premio sin taparlo (el cartel empieza hacia y=137 en Yugi/Kaiba y y=93 en Joey).
-const PITY_ZOOM := {"yugi": 1.0, "kaiba": 0.6, "joey": 0.65}
-const PITY_SHIFT := {"yugi": 0.0, "kaiba": -6.0, "joey": 1.0}
+const PITY_ZOOM := {"yugi": 1.0, "kaiba": 1.0, "joey": 0.68}
+const PITY_SHIFT := {"yugi": 0.0, "kaiba": 0.0, "joey": -1.4}
+## Panel oscuro detras de icono y barra (opacidad): el fondo de Joey es muy ruidoso.
+const PITY_BACKING := {"yugi": 0.0, "kaiba": 0.0, "joey": 0.72}
 var _pity_before := 0
 var _pity_total := 0
 var _pity_after := 0
@@ -284,6 +286,7 @@ var _pity_was_charged := false
 var _pity_dialog_seen := false
 var _pity_motes: Array[Dictionary] = []
 var _pity_tick_cool := 0.0
+var _pity_badge_font: SystemFont
 
 
 func _pity_pending() -> bool:
@@ -299,6 +302,15 @@ func _pity_display() -> float:
 	if _pity_after < _pity_total and not _pity_pending():
 		shown = lerpf(shown, float(_pity_after), clampf(float(_t - 0x400) / 128.0, 0.0, 1.0))
 	return shown
+
+
+## Rectangulo con las esquinas redondeadas (tres rectangulos y cuatro circulos).
+func _fill_round(rect: Rect2, r: float, color: Color) -> void:
+	draw_rect(Rect2(rect.position.x + r, rect.position.y, rect.size.x - 2.0 * r, rect.size.y), color)
+	draw_rect(Rect2(rect.position.x, rect.position.y + r, r, rect.size.y - 2.0 * r), color)
+	draw_rect(Rect2(rect.end.x - r, rect.position.y + r, r, rect.size.y - 2.0 * r), color)
+	for corner in [Vector2(rect.position.x + r, rect.position.y + r), Vector2(rect.end.x - r, rect.position.y + r), Vector2(rect.position.x + r, rect.end.y - r), Vector2(rect.end.x - r, rect.end.y - r)]:
+		draw_circle(corner, r, color)
 
 
 func _dialog_tex(name: String) -> Texture2D:
@@ -337,19 +349,37 @@ func _draw_pity_window(alpha: float) -> Rect2:
 		draw_texture(down, Vector2(400 - half, top + h), white)
 		return Rect2(235, top + 22, 330, 12)
 	if game == "kaiba":
-		var up := _dialog_tex("win_top")
-		var mid := _dialog_tex("win_mid")
-		var down := _dialog_tex("win_bot_non")
-		if up == null or mid == null or down == null:
-			return Rect2()
-		var top := 62
-		var h := 48
-		var tall := mini(h + 8, mid.get_height())
-		draw_texture(up, Vector2(400 - up.get_width() / 2, top - up.get_height() + 8), white)
-		draw_texture_rect_region(mid, Rect2(400 - mid.get_width() / 2, top - 8, mid.get_width(), tall), Rect2(0, mid.get_height() - tall, mid.get_width(), tall), white)
-		draw_rect(Rect2(400 - 169, top, 338, h), Color(0, 0, 0, (1.0 - 6.0 / 15.0) * alpha))
-		draw_texture(down, Vector2(400 - down.get_width() / 2, top + h - 25), white)
-		return Rect2(240, top + 30, 320, 16)   # centrada en la banda oscura entre las dos piezas
+		# Marco rectangular dibujado (la visera de Kaiba es ovalada): aro naranja, placa plateada
+		# con puntos, panel oscuro con lineas de barrido y la insignia KC, mismo tamano que el de Yugi.
+		var frame := Rect2(200, 32, 400, 64)
+		_fill_round(frame.grow(2), 9.0, Color(0, 0, 0, 0.45 * alpha))
+		_fill_round(frame, 8.0, Color(0.94, 0.54, 0.14, alpha))
+		_fill_round(frame.grow(-3), 6.0, Color(0.58, 0.66, 0.79, alpha))
+		draw_rect(Rect2(frame.position.x + 9, frame.position.y + 3, frame.size.x - 18, 13), Color(0.80, 0.86, 0.94, alpha))
+		draw_rect(Rect2(frame.position.x + 9, frame.end.y - 16, frame.size.x - 18, 13), Color(0.74, 0.81, 0.91, alpha))
+		var dot_x := frame.position.x + 16.0
+		while dot_x < frame.end.x - 12.0:
+			if absf(dot_x - 400.0) > 26.0:
+				draw_rect(Rect2(dot_x, frame.position.y + 9, 2, 2), Color(0.42, 0.52, 0.70, 0.8 * alpha))
+				draw_rect(Rect2(dot_x, frame.end.y - 11, 2, 2), Color(0.42, 0.52, 0.70, 0.8 * alpha))
+			dot_x += 7.0
+		var inner := Rect2(frame.position.x + 12, frame.position.y + 18, frame.size.x - 24, 28)
+		_fill_round(inner.grow(1.5), 5.0, Color(0.36, 0.45, 0.62, alpha))
+		_fill_round(inner, 4.0, Color(0.03, 0.07, 0.15, alpha))
+		for line_y in range(int(inner.position.y) + 2, int(inner.end.y) - 1, 3):
+			draw_rect(Rect2(inner.position.x + 3, line_y, inner.size.x - 6, 1), Color(0.3, 0.6, 0.9, 0.07 * alpha))
+		var badge := Rect2(400 - 17, frame.position.y - 5, 34, 17)
+		_fill_round(badge.grow(1.5), 5.0, Color(0.94, 0.54, 0.14, alpha))
+		_fill_round(badge, 4.0, Color(0.05, 0.1, 0.22, alpha))
+		if _pity_badge_font == null:
+			_pity_badge_font = SystemFont.new()
+			_pity_badge_font.font_names = PackedStringArray(["Arial", "Liberation Sans", "Noto Sans", "sans-serif"])
+			_pity_badge_font.font_weight = 800
+		draw_string(_pity_badge_font, Vector2(badge.position.x, badge.position.y + 13), "KC", HORIZONTAL_ALIGNMENT_CENTER, badge.size.x, 12, Color(0.82, 0.9, 1.0, alpha))
+		for corner in [Vector2(frame.position.x + 7, frame.position.y + 7), Vector2(frame.end.x - 7, frame.position.y + 7), Vector2(frame.position.x + 7, frame.end.y - 7), Vector2(frame.end.x - 7, frame.end.y - 7)]:
+			draw_circle(corner, 2.2, Color(0.22, 0.28, 0.4, alpha))
+			draw_circle(corner + Vector2(-0.5, -0.5), 0.9, Color(1, 1, 1, 0.55 * alpha))
+		return Rect2(226, 56, 348, 16)
 	var base := _dialog_tex("dial_base")
 	var bott := _dialog_tex("dial_bott")
 	if base == null or bott == null:
@@ -452,6 +482,11 @@ func _draw_pity_bar() -> void:
 		bar = Rect2(235, 568, 330, 12)
 		draw_rect(bar.grow(6), Color(0, 0, 0, 0.6 * alpha))
 		draw_rect(bar.grow(6), dark, false, 1.0)
+	var backing: float = PITY_BACKING.get(game, 0.0)
+	if backing > 0.0:
+		var panel := bar.grow(3.0)
+		draw_rect(panel, Color(0.02, 0.03, 0.07, backing * alpha))
+		draw_rect(panel, Color(light.r, light.g, light.b, 0.35 * alpha), false, 1.0)
 	# Icono a la izquierda; la barra se queda con el resto.
 	var icon_r := bar.size.y * 0.62
 	var warm := clampf((shown - (PITY_GOAL - 6)) / 6.0, 0.0, 1.0)
@@ -470,7 +505,7 @@ func _draw_pity_bar() -> void:
 	for i in PITY_GOAL:
 		var seg := Rect2(bar.position.x + i * step, bar.position.y, step - 2.0, bar.size.y)
 		draw_rect(seg, Color(0.35, 0.05, 0.05, 0.6 * alpha) if i == PITY_GOAL - 1 else Color(0, 0, 0, 0.55 * alpha))
-		draw_rect(seg, Color(light.r, light.g, light.b, 0.22 * alpha), false, 1.0)
+		draw_rect(seg, Color(light.r, light.g, light.b, 0.32 * alpha), false, 1.0)
 		var ghost := _pity_ghost[i]
 		if ghost > 0.0 and fposmod(clock * 18.0, 1.0) < 0.5:
 			draw_rect(seg, Color(light.r, light.g, light.b, 0.55 * ghost / 0.5 * alpha))
