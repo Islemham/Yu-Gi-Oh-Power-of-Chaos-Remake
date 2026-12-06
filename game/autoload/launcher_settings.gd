@@ -13,6 +13,8 @@ var reward_deck_limit := true
 var reward_redraw := true
 ## Barra con la carga de la repeticion de premios en la pantalla de recompensa.
 var redraw_bar := true
+## Con todas las cartas del juego en su limite por mazo: sin carta, mensaje del personaje.
+var reward_complete_message := true
 var fullscreen_mode := Window.MODE_WINDOWED
 var windowed_mode := Window.MODE_MAXIMIZED
 var _refresh_clock := 0.0
@@ -35,6 +37,7 @@ func reload_preferences() -> void:
 	reward_deck_limit = bool(config.get_value("launcher", "reward_deck_limit", true))
 	reward_redraw = bool(config.get_value("launcher", "reward_redraw", true))
 	redraw_bar = bool(config.get_value("launcher", "redraw_bar", true))
+	reward_complete_message = bool(config.get_value("launcher", "reward_complete_message", true))
 	fullscreen_mode = int(config.get_value("launcher", "fullscreen_mode", Window.MODE_WINDOWED)) as Window.Mode
 	if fullscreen_mode not in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]:
 		fullscreen_mode = Window.MODE_WINDOWED
@@ -51,6 +54,7 @@ func save_preferences() -> void:
 	config.set_value("launcher", "reward_deck_limit", reward_deck_limit)
 	config.set_value("launcher", "reward_redraw", reward_redraw)
 	config.set_value("launcher", "redraw_bar", redraw_bar)
+	config.set_value("launcher", "reward_complete_message", reward_complete_message)
 	var error := config.save(Paths.settings_path())
 	if error != OK: push_error("No se pudieron guardar los ajustes: " + error_string(error))
 	apply_timing()

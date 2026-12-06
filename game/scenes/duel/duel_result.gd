@@ -118,6 +118,7 @@ func _record(duel_flags := 0) -> void:
 ## 0x434cc0: n cartas al azar entre las que se ganan en este juego (CARD_Pack.bin, orden de
 ## indice); 1-3 tiradas segun el % de coleccion (>= 80 %, >= 90 %) hasta que salga una nueva.
 func _choose_cards(n: int) -> Array:
+	_complete = false
 	var pool := CardDB.obtainable_in(game)
 	pool.sort_custom(func(a, b): return int(a["index"]) < int(b["index"]))
 	var owned := 0
@@ -137,6 +138,9 @@ func _choose_cards(n: int) -> Array:
 		if not eligible.is_empty():
 			pool = eligible
 			n = mini(n, pool.size())   # evita el bucle infinito si hay menos elegibles que premios
+		elif LauncherSettings.reward_complete_message:
+			_complete = true   # coleccion completa: sin carta, solo el mensaje del personaje
+			return []
 	var pick: Array = []
 	for attempt in tries:
 		pick = []
@@ -319,6 +323,39 @@ func _dialog_tex(name: String) -> Texture2D:
 
 ## Dibuja la ventana del juego (mismas piezas y medidas que duel_dialog_window.gd, abierta del
 ## todo) y devuelve el rectangulo interior de la barra; Rect2() si faltan piezas.
+## Marco rectangular de Kaiba dibujado (su visera es ovalada): aro naranja, placa plateada con
+## puntos, panel oscuro con lineas de barrido y la insignia KC. Devuelve el panel interior.
+func _draw_kaiba_frame(alpha: float, frame: Rect2) -> Rect2:
+	_fill_round(frame.grow(2), 9.0, Color(0, 0, 0, 0.45 * alpha))
+	_fill_round(frame, 8.0, Color(0.94, 0.54, 0.14, alpha))
+	_fill_round(frame.grow(-3), 6.0, Color(0.58, 0.66, 0.79, alpha))
+	draw_rect(Rect2(frame.position.x + 9, frame.position.y + 3, frame.size.x - 18, 13), Color(0.80, 0.86, 0.94, alpha))
+	draw_rect(Rect2(frame.position.x + 9, frame.end.y - 16, frame.size.x - 18, 13), Color(0.74, 0.81, 0.91, alpha))
+	var dot_x := frame.position.x + 16.0
+	while dot_x < frame.end.x - 12.0:
+		if absf(dot_x - 400.0) > 26.0:
+			draw_rect(Rect2(dot_x, frame.position.y + 9, 2, 2), Color(0.42, 0.52, 0.70, 0.8 * alpha))
+			draw_rect(Rect2(dot_x, frame.end.y - 11, 2, 2), Color(0.42, 0.52, 0.70, 0.8 * alpha))
+		dot_x += 7.0
+	var inner := Rect2(frame.position.x + 12, frame.position.y + 18, frame.size.x - 24, frame.size.y - 36)
+	_fill_round(inner.grow(1.5), 5.0, Color(0.36, 0.45, 0.62, alpha))
+	_fill_round(inner, 4.0, Color(0.03, 0.07, 0.15, alpha))
+	for line_y in range(int(inner.position.y) + 2, int(inner.end.y) - 1, 3):
+		draw_rect(Rect2(inner.position.x + 3, line_y, inner.size.x - 6, 1), Color(0.3, 0.6, 0.9, 0.07 * alpha))
+	var badge := Rect2(400 - 17, frame.position.y - 5, 34, 17)
+	_fill_round(badge.grow(1.5), 5.0, Color(0.94, 0.54, 0.14, alpha))
+	_fill_round(badge, 4.0, Color(0.05, 0.1, 0.22, alpha))
+	if _pity_badge_font == null:
+		_pity_badge_font = SystemFont.new()
+		_pity_badge_font.font_names = PackedStringArray(["Arial", "Liberation Sans", "Noto Sans", "sans-serif"])
+		_pity_badge_font.font_weight = 800
+	draw_string(_pity_badge_font, Vector2(badge.position.x, badge.position.y + 13), "KC", HORIZONTAL_ALIGNMENT_CENTER, badge.size.x, 12, Color(0.82, 0.9, 1.0, alpha))
+	for corner in [Vector2(frame.position.x + 7, frame.position.y + 7), Vector2(frame.end.x - 7, frame.position.y + 7), Vector2(frame.position.x + 7, frame.end.y - 7), Vector2(frame.end.x - 7, frame.end.y - 7)]:
+		draw_circle(corner, 2.2, Color(0.22, 0.28, 0.4, alpha))
+		draw_circle(corner + Vector2(-0.5, -0.5), 0.9, Color(1, 1, 1, 0.55 * alpha))
+	return inner
+
+
 func _draw_pity_window(alpha: float) -> Rect2:
 	var white := Color(1, 1, 1, alpha)
 	if game == "yugi":
@@ -349,36 +386,7 @@ func _draw_pity_window(alpha: float) -> Rect2:
 		draw_texture(down, Vector2(400 - half, top + h), white)
 		return Rect2(235, top + 22, 330, 12)
 	if game == "kaiba":
-		# Marco rectangular dibujado (la visera de Kaiba es ovalada): aro naranja, placa plateada
-		# con puntos, panel oscuro con lineas de barrido y la insignia KC, mismo tamano que el de Yugi.
-		var frame := Rect2(200, 32, 400, 64)
-		_fill_round(frame.grow(2), 9.0, Color(0, 0, 0, 0.45 * alpha))
-		_fill_round(frame, 8.0, Color(0.94, 0.54, 0.14, alpha))
-		_fill_round(frame.grow(-3), 6.0, Color(0.58, 0.66, 0.79, alpha))
-		draw_rect(Rect2(frame.position.x + 9, frame.position.y + 3, frame.size.x - 18, 13), Color(0.80, 0.86, 0.94, alpha))
-		draw_rect(Rect2(frame.position.x + 9, frame.end.y - 16, frame.size.x - 18, 13), Color(0.74, 0.81, 0.91, alpha))
-		var dot_x := frame.position.x + 16.0
-		while dot_x < frame.end.x - 12.0:
-			if absf(dot_x - 400.0) > 26.0:
-				draw_rect(Rect2(dot_x, frame.position.y + 9, 2, 2), Color(0.42, 0.52, 0.70, 0.8 * alpha))
-				draw_rect(Rect2(dot_x, frame.end.y - 11, 2, 2), Color(0.42, 0.52, 0.70, 0.8 * alpha))
-			dot_x += 7.0
-		var inner := Rect2(frame.position.x + 12, frame.position.y + 18, frame.size.x - 24, 28)
-		_fill_round(inner.grow(1.5), 5.0, Color(0.36, 0.45, 0.62, alpha))
-		_fill_round(inner, 4.0, Color(0.03, 0.07, 0.15, alpha))
-		for line_y in range(int(inner.position.y) + 2, int(inner.end.y) - 1, 3):
-			draw_rect(Rect2(inner.position.x + 3, line_y, inner.size.x - 6, 1), Color(0.3, 0.6, 0.9, 0.07 * alpha))
-		var badge := Rect2(400 - 17, frame.position.y - 5, 34, 17)
-		_fill_round(badge.grow(1.5), 5.0, Color(0.94, 0.54, 0.14, alpha))
-		_fill_round(badge, 4.0, Color(0.05, 0.1, 0.22, alpha))
-		if _pity_badge_font == null:
-			_pity_badge_font = SystemFont.new()
-			_pity_badge_font.font_names = PackedStringArray(["Arial", "Liberation Sans", "Noto Sans", "sans-serif"])
-			_pity_badge_font.font_weight = 800
-		draw_string(_pity_badge_font, Vector2(badge.position.x, badge.position.y + 13), "KC", HORIZONTAL_ALIGNMENT_CENTER, badge.size.x, 12, Color(0.82, 0.9, 1.0, alpha))
-		for corner in [Vector2(frame.position.x + 7, frame.position.y + 7), Vector2(frame.end.x - 7, frame.position.y + 7), Vector2(frame.position.x + 7, frame.end.y - 7), Vector2(frame.end.x - 7, frame.end.y - 7)]:
-			draw_circle(corner, 2.2, Color(0.22, 0.28, 0.4, alpha))
-			draw_circle(corner + Vector2(-0.5, -0.5), 0.9, Color(1, 1, 1, 0.55 * alpha))
+		_draw_kaiba_frame(alpha, Rect2(200, 32, 400, 64))
 		return Rect2(226, 56, 348, 16)
 	var base := _dialog_tex("dial_base")
 	var bott := _dialog_tex("dial_bott")
@@ -560,6 +568,138 @@ func _draw_pity_bar() -> void:
 		draw_rect(bar.grow_individual(2.0 + 38.0 * t, 1.0 + 6.0 * t, 2.0 + 38.0 * t, 1.0 + 6.0 * t), Color(light.r, light.g, light.b, (1.0 - t) * 0.5 * alpha), false, 1.5)
 		draw_rect(bar, Color(1, 1, 1, (1.0 - t) * 0.4 * alpha))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## MOD: con la coleccion completa (todas las cartas del juego en su limite por mazo) no hay carta:
+## se muestra un mensaje del personaje del juego en una ventana con el marco del propio juego.
+var _complete := false
+var _msg_font: SystemFont
+const COMPLETE_NAME := {
+"yugi": {
+	"e": "YUGI",
+	"j": "\u904a\u622f",
+},
+"kaiba": {
+	"e": "KAIBA",
+	"j": "\u6d77\u99ac",
+},
+"joey": {
+	"e": "JOEY",
+	"j": "\u57ce\u4e4b\u5185",
+},
+}
+const COMPLETE_TEXT := {
+"yugi": {
+	"e": "Our collection is complete. It was never really about the cards, but the heart you put into every duel.",
+	"s": "Nuestra colecci\u00f3n est\u00e1 completa. Nunca se trat\u00f3 solo de las cartas, sino del coraz\u00f3n que pones en cada duelo.",
+	"g": "Unsere Sammlung ist vollst\u00e4ndig. Es ging nie nur um die Karten, sondern um das Herz, das du in jedes Duell legst.",
+	"f": "Notre collection est compl\u00e8te. \u00c7a n'a jamais \u00e9t\u00e9 qu'une question de cartes, mais du c\u0153ur que tu mets dans chaque duel.",
+	"i": "La nostra collezione \u00e8 completa. Non \u00e8 mai stata solo una questione di carte, ma del cuore che metti in ogni duello.",
+	"j": "\u30b3\u30ec\u30af\u30b7\u30e7\u30f3\u306f\u5b8c\u6210\u3057\u305f\u306d\u3002\u5927\u5207\u306a\u306e\u306f\u30ab\u30fc\u30c9\u3058\u3083\u306a\u3044\u3002\u30c7\u30e5\u30a8\u30eb\u306b\u8fbc\u3081\u308b\u541b\u306e\u5fc3\u306a\u3093\u3060\u3002",
+},
+"kaiba": {
+	"e": "Hmph. Every card in the database, and still you stand before me. Don't mistake a full collection for skill.",
+	"s": "Hmph. Todas las cartas de la base de datos, y aun as\u00ed sigues frente a m\u00ed. No confundas una colecci\u00f3n completa con habilidad.",
+	"g": "Hmph. Jede Karte der Datenbank, und trotzdem stehst du vor mir. Verwechsle eine volle Sammlung nicht mit K\u00f6nnen.",
+	"f": "Hmph. Toutes les cartes de la base de donn\u00e9es, et pourtant tu te tiens devant moi. Ne confonds pas une collection compl\u00e8te avec du talent.",
+	"i": "Hmph. Ogni carta del database, eppure sei ancora davanti a me. Non scambiare una collezione completa per abilit\u00e0.",
+	"j": "\u3075\u3093\u3002\u30c7\u30fc\u30bf\u30d9\u30fc\u30b9\u306e\u5168\u30ab\u30fc\u30c9\u3092\u96c6\u3081\u305f\u304b\u3002\u3060\u304c\u3001\u30b3\u30ec\u30af\u30b7\u30e7\u30f3\u304c\u63c3\u3063\u305f\u3060\u3051\u3067\u5b9f\u529b\u304c\u3042\u308b\u3068\u601d\u3046\u306a\u3088\u3002",
+},
+"joey": {
+	"e": "Hey, that's the whole set! You're a real duelist, and I'm proud ta call ya a friend!",
+	"s": "\u00a1Eh, es el set completo! Eres un verdadero duelista, \u00a1y me enorgullece llamarte amigo!",
+	"g": "Hey, das ist das ganze Set! Du bist ein echter Duellant, und ich bin stolz, dich meinen Freund zu nennen!",
+	"f": "H\u00e9, c'est la collection compl\u00e8te ! T'es un vrai duelliste, et je suis fier de t'appeler mon pote !",
+	"i": "Ehi, \u00e8 il set completo! Sei un vero duellante, e sono fiero di chiamarti amico!",
+	"j": "\u304a\u3063\u3001\u5168\u90e8\u305d\u308d\u3048\u305f\u306e\u304b\uff01\u304a\u307e\u3048\u306f\u672c\u7269\u306e\u30c7\u30e5\u30a8\u30ea\u30b9\u30c8\u3060\u305c\u3001\u53cb\u9054\u3067\u3044\u3089\u308c\u3066\u8a87\u3089\u3057\u3044\u305c\uff01",
+},
+}
+const COMPLETE_COLORS := {   # [nombre, texto]
+	"yugi": [Color("f7d56b"), Color("fff4d6")],
+	"kaiba": [Color("8fd6ff"), Color("e8f4ff")],
+	"joey": [Color("ffb070"), Color("fff0e0")],
+}
+
+
+## Ventana del juego para el mensaje: igual que la del medidor pero con el alto que pida el texto.
+## Devuelve el rectangulo interior; Rect2() si faltan las piezas del juego.
+func _draw_message_frame(alpha: float, center_y: float, content_h: float) -> Rect2:
+	var white := Color(1, 1, 1, alpha)
+	if game == "kaiba":
+		var frame := Rect2(200, center_y - (content_h + 36.0) / 2.0, 400, content_h + 36.0)
+		return _draw_kaiba_frame(alpha, frame)
+	if game == "yugi":
+		var up := _dialog_tex("yoko_u")
+		var down := _dialog_tex("yoko_d")
+		var side := _dialog_tex("tate")
+		var back := _dialog_tex("back")
+		if up == null or down == null or side == null or back == null:
+			return Rect2()
+		var h := int(ceil((content_h + 13.0) / 13.0)) * 13
+		var top := int(center_y) - h / 2
+		var half := up.get_width() / 2
+		var interior := up.get_width() - 2 * (14 + side.get_width())
+		var y := top + 13
+		var left := h - 13
+		while left > 0:
+			var seg := mini(left, int(back.get_size().y))
+			draw_texture_rect_region(back, Rect2(400 - interior / 2, y, interior, seg), Rect2(0, 0, interior, seg), white)
+			y += seg
+			left -= seg
+		y = top + 13
+		while y < top + h:
+			var piece := mini(13, top + h - y)
+			for x in [400 - half + 14, 400 + half - 14 - side.get_width()]:
+				draw_texture_rect_region(side, Rect2(x, y, side.get_width(), piece), Rect2(0, 0, side.get_width(), piece), white)
+			y += 13
+		draw_texture_rect_region(up, Rect2(400 - half, top + 13 - up.get_height(), up.get_width(), up.get_height()), Rect2(Vector2.ZERO, up.get_size()), white)
+		draw_texture(down, Vector2(400 - half, top + h), white)
+		return Rect2(400 - interior / 2, top + 13, interior, h - 13)
+	var base := _dialog_tex("dial_base")
+	var bott := _dialog_tex("dial_bott")
+	if base == null or bott == null:
+		return Rect2()
+	var joey_h := int(content_h) + 34
+	var joey_top := int(center_y) - joey_h / 2
+	var joey_tall := mini(joey_h + 36, base.get_height())
+	draw_texture_rect_region(base, Rect2(400 - base.get_width() / 2, joey_top - 36, base.get_width(), joey_tall), Rect2(0, 0, base.get_width(), joey_tall), white)
+	draw_texture(bott, Vector2(400 - bott.get_width() / 2, joey_top + joey_h - 22), white)
+	return Rect2(400 - 165, joey_top + 8, 330, content_h)
+
+
+func _draw_complete_message() -> void:
+	var alpha := clampf(float(_t) / 200.0, 0.0, 1.0)
+	if _msg_font == null:
+		_msg_font = SystemFont.new()
+		_msg_font.font_names = PackedStringArray(["Arial", "Liberation Sans", "Noto Sans", "sans-serif"] if game == "kaiba" else ["Palatino Linotype", "Book Antiqua", "Georgia", "Cambria", "Times New Roman", "Noto Serif", "serif"])
+		_msg_font.font_weight = 700
+	var names: Dictionary = COMPLETE_NAME[game]
+	var texts: Dictionary = COMPLETE_TEXT[game]
+	var who: String = names.get(_lang, names["e"])
+	var body: String = texts.get(_lang, texts["e"])
+	var colors: Array = COMPLETE_COLORS[game]
+	var width := 320.0
+	var name_size := 20
+	var body_size := 17
+	var wrap := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_GRAPHEME_BOUND
+	var body_box := _msg_font.get_multiline_string_size(body, HORIZONTAL_ALIGNMENT_CENTER, width, body_size, -1, wrap)
+	var content_h := name_size + 14.0 + body_box.y
+	var inner := _draw_message_frame(alpha, 300.0, content_h)
+	if inner.size == Vector2.ZERO:   # sin las piezas del juego: panel simple
+		inner = Rect2(200, 300.0 - content_h / 2.0, 400, content_h)
+		draw_rect(inner.grow(14), Color(0, 0, 0, 0.7 * alpha))
+		draw_rect(inner.grow(14), colors[0], false, 2.0)
+	var name_color: Color = colors[0]
+	var body_color: Color = colors[1]
+	var x := inner.position.x + (inner.size.x - width) / 2.0
+	var top_y := inner.position.y + (inner.size.y - content_h) / 2.0
+	var name_at := Vector2(x, top_y + _msg_font.get_ascent(name_size))
+	draw_string(_msg_font, name_at + Vector2(1, 2), who, HORIZONTAL_ALIGNMENT_CENTER, width, name_size, Color(0, 0, 0, 0.8 * alpha))
+	draw_string_outline(_msg_font, name_at, who, HORIZONTAL_ALIGNMENT_CENTER, width, name_size, 5, Color(0.1, 0.06, 0.02, alpha))
+	draw_string(_msg_font, name_at, who, HORIZONTAL_ALIGNMENT_CENTER, width, name_size, Color(name_color.r, name_color.g, name_color.b, alpha))
+	var body_at := Vector2(x, top_y + name_size + 14.0 + _msg_font.get_ascent(body_size))
+	draw_multiline_string(_msg_font, body_at + Vector2(1, 1), body, HORIZONTAL_ALIGNMENT_CENTER, width, body_size, -1, Color(0, 0, 0, 0.8 * alpha), wrap)
+	draw_multiline_string(_msg_font, body_at, body, HORIZONTAL_ALIGNMENT_CENTER, width, body_size, -1, Color(body_color.r, body_color.g, body_color.b, alpha), wrap)
 
 
 func _save_cards() -> void:
@@ -798,7 +938,8 @@ func _step() -> void:
 					if _redraw_offer:
 						_ask_redraw()
 					else:
-						_redraw_store_counter()
+						if not _complete:
+							_redraw_store_counter()
 						_save_cards()
 						_state = 7
 		7:
@@ -822,6 +963,16 @@ func _joey_sample_input() -> void:
 ## Jo444eb0/445640: una oferta completa; el MT extra depende del estado persistente.
 func _joey_choose_reward() -> void:
 	_cards = _choose_cards(3 if _match else 1)
+	if _complete:   # MOD: sin carta ni repeticion; el contador de Joey se queda como estaba
+		_joey_counter = SaveData.native_option_byte(0x10ed)
+		_joey_retry = false
+		_pity_show = false
+		for label in _names: label.free()
+		_names.clear()
+		_sparks.clear()
+		_t = 0
+		_joey_reward_ready = true
+		return
 	_joey_counter = SaveData.native_option_byte(0x10ed)
 	_pity_before = _joey_counter
 	if _joey_retry:
@@ -987,9 +1138,12 @@ func _draw() -> void:
 		_draw_banner()
 	if _state == 6:
 		if _banner >= 0x100 and _t > 0:
-			_draw_title()
-			for k in _cards.size():
-				_draw_card(k)
+			if _complete:
+				_draw_complete_message()
+			else:
+				_draw_title()
+				for k in _cards.size():
+					_draw_card(k)
 			for s in _sparks:
 				_draw_spark(s)
 			_draw_pity_bar()
@@ -1061,7 +1215,7 @@ func _build_sprites() -> void:
 	for c in get_children():
 		if c is Sprite2D:
 			c.free()
-	if _state != 6 or _banner < 0x100 or _t <= 0:
+	if _state != 6 or _banner < 0x100 or _t <= 0 or _complete:
 		return
 	var stem := "you_get_%s" % _lang if _cards.size() == 1 else "you_gets_%s" % _lang
 	var normal := _tex(stem + "2")
