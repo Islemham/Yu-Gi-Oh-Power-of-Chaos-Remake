@@ -22,6 +22,15 @@ enum Group { NORMAL, EFFECT, SPELL, TRAP, RITUAL, FUSION }
 const PACK_BITS := {"yugi": 1, "kaiba": 2, "joey": 4}
 const USABLE_BITS := {"yugi": 1, "kaiba": 1 | 2, "joey": 1 | 2 | 4}
 
+## MOD: las tres cartas de los dioses egipcios ya vienen en los datos del juego (indices 1108-1110,
+## tipo 24: el motor les da nivel 10 y 4000/4000) pero con pack 0 y sin arte, asi que no se pueden
+## ganar. Aqui se asignan al juego de cada una; el arte se toma de PoC Data si existe.
+const GODS := {
+	1911: {"game": "yugi", "art": "god_slifer.webp"},
+	1910: {"game": "kaiba", "art": "god_obelisk.webp"},
+	1912: {"game": "joey", "art": "god_ra.webp"},
+}
+
 var cards: Array[Dictionary] = []
 var _by_internal_id := {}
 var _type_labels := {}
@@ -41,6 +50,26 @@ func load_db() -> void:
 	for card: Dictionary in data:
 		cards.append(card)
 		_by_internal_id[int(card["internal_id"])] = card
+	apply_gods(_gods_enabled())
+
+
+## LauncherSettings se carga despues que CardDB: hasta entonces se asume activado, y es el propio
+## LauncherSettings quien vuelve a llamar a apply_gods con el valor guardado.
+func _gods_enabled() -> bool:
+	var settings := get_node_or_null("/root/LauncherSettings")
+	return settings == null or bool(settings.get("egyptian_gods"))
+
+
+func apply_gods(enabled: bool) -> void:
+	for id: int in GODS:
+		var card := by_id(id)
+		if card.is_empty():
+			continue
+		var game: String = GODS[id]["game"]
+		var art: String = GODS[id]["art"]
+		card["pack"] = PACK_BITS[game] if enabled else 0
+		card["games"] = [game] if enabled else []
+		card["image"] = art if enabled and Assets.exists("common/card/" + art) and Assets.exists("common/mini/" + art) else null
 
 
 func by_id(internal_id: int) -> Dictionary:

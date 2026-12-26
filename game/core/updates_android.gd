@@ -140,7 +140,7 @@ func select_release(releases: Array, request_metadata := true) -> void:
 		if request_metadata: _request(_metadata_url, "metadata")
 
 func validate_metadata(info: Variant) -> bool:
-	if not info is Dictionary or info.get("package") != "org.porttesting.powerofchaos" or info.get("version") != available \
+	if not info is Dictionary or info.get("package") != "org.porttesting.powerofchaos.limitmod" or info.get("version") != available \
 			or info.get("apk") != _apk_name() or info.get("abi", "arm64") != android_abi or info.get("original_game_data_included", true):
 		_fail("Información Android inválida. / Invalid Android release metadata.")
 		return false

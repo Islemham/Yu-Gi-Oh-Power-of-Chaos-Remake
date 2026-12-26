@@ -7,6 +7,16 @@ var frame_rate := 0
 var simulation_speed := 1.0
 var fast_play := false
 var improved_card_texts := false
+## Premios: no ofrecer copias que superen el limite por mazo de la carta (1/2/3). false = original.
+var reward_deck_limit := true
+## Premios de Yugi y Kaiba: ofrecer repetir el sorteo (como Joey) cuando no sale ninguna carta nueva.
+var reward_redraw := true
+## Barra con la carga de la repeticion de premios en la pantalla de recompensa.
+var redraw_bar := true
+## Con todas las cartas del juego en su limite por mazo: sin carta, mensaje del personaje.
+var reward_complete_message := true
+## Dioses egipcios (Slifer en Yugi, Obelisk en Kaiba, Ra en Joey): ganables al completar el juego.
+var egyptian_gods := true
 var fullscreen_mode := Window.MODE_WINDOWED
 var windowed_mode := Window.MODE_MAXIMIZED
 var _refresh_clock := 0.0
@@ -14,6 +24,7 @@ var _refresh_clock := 0.0
 func _ready() -> void:
 	reload_preferences()
 	apply_timing()
+
 
 func reload_preferences() -> void:
 	var config := ConfigFile.new()
@@ -26,6 +37,12 @@ func reload_preferences() -> void:
 	if simulation_speed not in [1.0, 2.0]: simulation_speed = 1.0
 	fast_play = bool(config.get_value("launcher", "fast_play", false))
 	improved_card_texts = bool(config.get_value("launcher", "improved_card_texts", false))
+	reward_deck_limit = bool(config.get_value("launcher", "reward_deck_limit", true))
+	reward_redraw = bool(config.get_value("launcher", "reward_redraw", true))
+	redraw_bar = bool(config.get_value("launcher", "redraw_bar", true))
+	reward_complete_message = bool(config.get_value("launcher", "reward_complete_message", true))
+	egyptian_gods = bool(config.get_value("launcher", "egyptian_gods", true))
+	CardDB.apply_gods(egyptian_gods)
 	fullscreen_mode = int(config.get_value("launcher", "fullscreen_mode", Window.MODE_WINDOWED)) as Window.Mode
 	if fullscreen_mode not in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]:
 		fullscreen_mode = Window.MODE_WINDOWED
@@ -39,6 +56,11 @@ func save_preferences() -> void:
 	config.set_value("launcher", "simulation_speed", simulation_speed)
 	config.set_value("launcher", "fast_play", fast_play)
 	config.set_value("launcher", "improved_card_texts", improved_card_texts)
+	config.set_value("launcher", "reward_deck_limit", reward_deck_limit)
+	config.set_value("launcher", "reward_redraw", reward_redraw)
+	config.set_value("launcher", "redraw_bar", redraw_bar)
+	config.set_value("launcher", "reward_complete_message", reward_complete_message)
+	config.set_value("launcher", "egyptian_gods", egyptian_gods)
 	var error := config.save(Paths.settings_path())
 	if error != OK: push_error("No se pudieron guardar los ajustes: " + error_string(error))
 	apply_timing()

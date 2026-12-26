@@ -18,7 +18,13 @@ const COPY_VARIANTS := [[0, 2000], [14, 2014], [34, 1210, 2034], [37, 2037],
 	[389, 2389], [1003, 1034]]
 
 
+## MOD: Slifer, Obelisk y Ra: una copia por mazo (en el original figuran como prohibidas).
+const GOD_IDS := [1910, 1911, 1912]
+
+
 static func copy_limit(game: String, id: int, native: Dictionary) -> int:
+	if id in GOD_IDS and LauncherSettings.egyptian_gods:
+		return 1
 	if game == "joey":
 		if id in JOEY_FORBIDDEN:
 			var block := Marshalls.base64_to_raw(str(native.get("block", "")))

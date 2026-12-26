@@ -7,7 +7,7 @@ const LauncherStyle = preload("res://scenes/launcher/launcher_style.gd")
 const Store = preload("res://core/save_store.gd")
 const REVIEW_SIZE := Vector2i(620, 505)
 const FORMATS := {"voice": "Voice.dat", "ydc": ".ydc", "ydr": ".ydr", "save": "system.dat / system.json",
-	"background": "PNG / JPEG / WebP", "default_background": "", "packs": ".zip"}
+	"background": "PNG / JPEG / WebP", "default_background": "", "packs": ".zip", "export_save": "system.json"}
 const MAX_IMAGE_BYTES := 32 * 1024 * 1024
 const MAX_BACKGROUND_EDGE := 4096
 const LANGUAGES := ["s", "e", "g", "f", "i", "j"]
@@ -40,10 +40,14 @@ const LABELS := {
 	"invalid": ["No se pudo leer o importar %s.", "Could not read or import %s.", "%s konnte nicht gelesen oder importiert werden.", "Impossible de lire ou d’importer %s.", "Impossibile leggere o importare %s.", "%s を読み込めないか、インポートできませんでした。"],
 	"done": ["Importado: %s", "Imported: %s", "Importiert: %s", "Importé : %s", "Importato: %s", "インポート済み: %s"],
 	"changed": ["Uno de los archivos cambió. Selecciona de nuevo el archivo que quieres importar.", "A file changed. Select the file to import again.", "Eine Datei wurde geändert. Wähle die Importdatei erneut.", "Un fichier a changé. Sélectionne de nouveau le fichier à importer.", "Un file è cambiato. Seleziona di nuovo il file da importare.", "ファイルが変更されました。インポートするファイルを選び直してください。"],
+	"export_save": ["Exportar partida", "Export save data", "Spielstand exportieren", "Exporter la sauvegarde", "Esporta salvataggio", "\u30bb\u30fc\u30d6\u30c7\u30fc\u30bf\u3092\u30a8\u30af\u30b9\u30dd\u30fc\u30c8"],
+	"export_done": ["Partida exportada: %s", "Exported: %s", "Exportiert: %s", "Export\u00e9 : %s", "Esportato: %s", "\u30a8\u30af\u30b9\u30dd\u30fc\u30c8\u6e08\u307f: %s"],
+	"export_failed": ["No se pudo exportar la partida.", "Could not export the save data.", "Der Spielstand konnte nicht exportiert werden.", "Impossible d'exporter la sauvegarde.", "Impossibile esportare il salvataggio.", "\u30bb\u30fc\u30d6\u30c7\u30fc\u30bf\u3092\u30a8\u30af\u30b9\u30dd\u30fc\u30c8\u3067\u304d\u307e\u305b\u3093\u3067\u3057\u305f\u3002"],
 }
 
 var review := AcceptDialog.new()
 var picker := FileDialog.new()
+var exporter := FileDialog.new()
 var confirm := ConfirmationDialog.new()
 var packs_dialog: AcceptDialog = preload("res://scenes/launcher/asset_packs_dialog.gd").new()
 var _box := VBoxContainer.new()
@@ -62,7 +66,7 @@ var _pending := {}
 
 
 func _ready() -> void:
-	for window: Window in [review, picker, confirm, packs_dialog]:
+	for window: Window in [review, picker, exporter, confirm, packs_dialog]:
 		add_child(window)
 	var backdrop := CanvasLayer.new()
 	backdrop.layer = 80
@@ -154,7 +158,7 @@ func _ready() -> void:
 		_voice.visible = false
 		actions.add_child(_voice)
 		_buttons["voice"] = _voice
-		for kind: String in ["save", "packs", "ydc", "ydr", "background", "default_background"]:
+		for kind: String in ["save", "export_save", "packs", "ydc", "ydr", "background", "default_background"]:
 			var button := _make_action(kind)
 			if kind == "packs":
 				button.add_theme_stylebox_override("normal", LauncherStyle.forged_style("accent", 14.0, 6.0))
@@ -179,6 +183,8 @@ func _ready() -> void:
 	for kind in ["ydc", "ydr", "save", "background"]:
 		_buttons[kind].pressed.connect(_choose.bind(kind))
 	_buttons["default_background"].pressed.connect(_restore_background)
+	if _buttons.has("export_save"):
+		_buttons["export_save"].pressed.connect(_export_save)
 	_buttons["packs"].pressed.connect(_open_packs)
 	packs_dialog.confirmed.connect(_return_to_review)
 	packs_dialog.canceled.connect(_return_to_review)
@@ -219,6 +225,11 @@ func _ready() -> void:
 	picker.use_native_dialog = true
 	picker.file_selected.connect(_selected)
 	picker.canceled.connect(_return_to_review)
+	exporter.access = FileDialog.ACCESS_FILESYSTEM
+	exporter.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	exporter.use_native_dialog = true
+	exporter.file_selected.connect(_export_selected)
+	exporter.canceled.connect(_return_to_review)
 	confirm.wrap_controls = false
 	confirm.dialog_autowrap = true
 	confirm.confirmed.connect(_commit)
@@ -335,6 +346,41 @@ func _choose(kind: String) -> void:
 		picker.popup_centered_ratio.call_deferred(0.8)
 
 
+## MOD: guarda una copia de system.json donde elija el usuario (Descargas, Drive, etc.).
+func _export_save() -> void:
+	exporter.title = text("export_save")
+	exporter.current_file = "system.json"
+	if not OS.has_feature("android"):
+		exporter.filters = PackedStringArray(["*.json ; system.json"])
+	review.hide()
+	if OS.has_feature("android"):
+		exporter.popup_file_dialog.call_deferred()
+	else:
+		exporter.popup_centered_ratio.call_deferred(0.8)
+
+
+func _export_selected(path: String) -> void:
+	exporter.hide()
+	_status.text = text("export_done") % _document_name(path) if _write_export(path) else text("export_failed")
+	_return_to_review()
+
+
+func _write_export(path: String) -> bool:
+	if Paths.storage_error: return false
+	var source := SaveData.path()
+	if not Store.valid(Store.read(source)): return false
+	var bytes := FileAccess.get_file_as_bytes(source)
+	if bytes.is_empty(): return false
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null: return false
+	file.store_buffer(bytes)
+	file.flush()
+	var written := file.get_error() == OK
+	file.close()
+	# Comprobar lo realmente escrito antes de dar la exportacion por buena.
+	return written and FileAccess.get_sha256(path) == FileAccess.get_sha256(source)
+
+
 func _return_to_review() -> void:
 	_show_review.call_deferred()
 
@@ -345,6 +391,8 @@ func _show_review() -> void:
 	restore.modulate.a = 0.48 if restore.disabled else 1.0
 	_status.visible = not _status.text.is_empty()
 	var dialog_size := REVIEW_SIZE
+	if Paths.android_platform():
+		dialog_size.y += 70   # MOD: sitio para el boton de exportar
 	if _status.visible:
 		dialog_size.y += 50
 	review.popup_centered_clamped(dialog_size, 0.9)

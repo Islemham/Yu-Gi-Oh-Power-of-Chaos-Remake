@@ -336,7 +336,7 @@ def main():
     (OUT / f'v{CODE}-build-manifest.json').write_text(json.dumps(report, indent=2), encoding='utf8')
     apk.with_suffix('.apk.sha256').write_text(digest(apk)+"  "+apk.name+"\n", encoding='ascii')
     if args.engine_only:
-        metadata = dict(package='org.porttesting.powerofchaos', apk=apk.name, abi=args.abi, version=TAG, version_code=CODE, sha256=digest(apk), signing_certificate_sha256=signing_certificate, original_game_data_included=False, content_format=1)
+        metadata = dict(package='org.porttesting.powerofchaos.limitmod', apk=apk.name, abi=args.abi, version=TAG, version_code=CODE, sha256=digest(apk), signing_certificate_sha256=signing_certificate, original_game_data_included=False, content_format=1)
         (OUT / APK_ASSETS[args.abi][1]).write_text(json.dumps(metadata, indent=2), encoding='utf8')
     for temporary in [validation / 'pack-save', validation / 'bundle-save']:
         assert temporary.resolve().parent == validation.resolve()
