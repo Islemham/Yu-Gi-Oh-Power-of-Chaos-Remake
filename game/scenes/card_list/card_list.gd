@@ -58,6 +58,8 @@ var _tex: Array[Texture2D] = []
 
 var _cards: Array[Dictionary] = []   # +0x410 (como diccionarios de CardDB)
 var _owned_count := 0                # +0x3f8
+var _copies := 0                     # MOD: copias obtenidas que cuentan para el limite
+var _max_copies := 0                 # MOD: copias totales que se pueden conseguir
 var _pages := 1                      # +0x400
 var _all := false                    # +0x404: mascara de 540430 en vez de 540410
 var _has_other := false              # +0x405: hay cartas obtenidas fuera de "solo"
@@ -161,6 +163,7 @@ func _rebuild() -> void:
 		if not card.is_empty() and (int(card["pack"]) & mask) != 0:
 			_cards.append(card)
 	_owned_count = _cards.filter(_owned).size()
+	_count_copies()
 	_pages = (_cards.size() + PER_PAGE - 1) / PER_PAGE
 	# qsort con 0x45dd20: CARD_Sort[a] - CARD_Sort[b] (claves distintas para cada carta).
 	_cards.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -182,6 +185,31 @@ func _owns_outside_only() -> bool:
 			if (pack & all) != 0 and (pack & only) == 0:
 				return true
 	return false
+
+
+## MOD: progreso por copias con el mismo limite que los premios (duel_result.gd, _reward_maxed).
+## Las variantes de una carta comparten limite y las copias de mas no cuentan.
+func _count_copies() -> void:
+	_copies = 0
+	_max_copies = 0
+	var native: Dictionary = SaveData.data.get("native_system", {})
+	var counted := {}
+	for card in _cards:
+		var id := int(card["internal_id"])
+		if counted.has(id):
+			continue
+		var ids: Array = [id]
+		for variants in NativeCardLimits.COPY_VARIANTS:
+			if id in variants:
+				ids = variants
+				break
+		var have := 0
+		for other in ids:
+			counted[other] = true
+			have += SaveData.card_count(other)
+		var limit := maxi(1, NativeCardLimits.copy_limit(game, id, native))
+		_copies += mini(have, limit)
+		_max_copies += limit
 
 
 func _owned(card: Dictionary) -> bool:
@@ -716,10 +744,15 @@ func _frame_rate() -> void:
 	var lift := -((sym.get_height() - _tex[11].get_height()) / 2)
 	var y := right.y
 	var total := maxi(1, _cards.size())
-	if (Game.native_tick & 0x40) != 0:
-		var x := _number_right(_rate_font, _cards.size(), right.x, y) - widths[0]
+	# MOD: con el limite de premios activo se alterna una tercera vista "copias/maximo".
+	var views := 3 if LauncherSettings.reward_deck_limit else 2
+	var view := (Game.native_tick >> 6) % views
+	if view != 0:
+		var shown := _owned_count if view == 1 else _copies
+		var goal := _cards.size() if view == 1 else _max_copies
+		var x := _number_right(_rate_font, goal, right.x, y) - widths[0]
 		_op(sym, Rect2(x, y + lift, widths[0], sym.get_height()), Rect2(0, 0, widths[0], sym.get_height()))
-		_number_right(_rate_font, _owned_count, x, y)
+		_number_right(_rate_font, shown, x, y)
 		return
 	var permille := _owned_count * 1000 / total
 	var x := right.x - widths[2]
